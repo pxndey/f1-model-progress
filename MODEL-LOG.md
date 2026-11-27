@@ -1,17 +1,23 @@
 # MODEL-LOG — pretrained 3D models on the F1 clips
 
 Running log for the model work. This file is the state.
-Last updated 2026-11-26 23:05 EST.
+Last updated 2026-11-27 00:10 EST.
 
 ## Right now
 
 | job | state | where |
 |---|---|---|
-| VGGT zero-shot on the validation set | **running**, 44 of 10,420 clips, ETA ~12.5 h | `out/vggt_val.csv` |
-| Camera-head fine-tune | **done**, three checkpoints evaluated on 32 held-out clips | `out/vggt_ft/` |
+| VGGT zero-shot on the validation set | **paused** at 652 of 10,440 clips, held until the battery is back up | `out/vggt_val.csv` |
+| 4-channel (inverted depth) fine-tune | done: 9.51 m, worse than RGB-only 7.85 m | `out/vggt_ft/head_depth.pt` |
+| Camera-head fine-tune (RGB) | done; 7.85 m vs 10.77 m pretrained — current best | `out/vggt_ft/` |
 
-Next when the validation run lands: per-track summary and a figure. The
-tuned head is not being used for that run — it is the zero-shot benchmark.
+Battery was at 21% at 00:10, so nothing long starts until it is back above
+~50%. The 12 h validation run would be killed by the guard at 20% anyway.
+
+Every long job now runs under `scripts/battery_watch.py --floor 20
+--strikes 1 --interval 60`, which kills it at 20% battery, and under
+`caffeinate -i` (not `-d` — keeping the display awake is what drained 80%
+to 32% during the first validation run).
 
 ## The question
 
@@ -49,6 +55,7 @@ mean 14.7 m, median 12.3 m, 90th pct 27.1 m, on paths of ~114 m.
 | pretrained | 10.77 m | 8.86 m | 18.00 m |
 | fine-tuned, translation + focal | **7.85 m** | **6.59 m** | **11.03 m** |
 | fine-tuned, translation + focal + rotation | 10.56 m | 8.71 m | 18.43 m |
+| fine-tuned, translation + focal + depth 4th channel | 9.51 m | 7.24 m | 15.46 m |
 
 Translation + focal helps on **29 of 32 clips**, median improvement 25%.
 Biggest wins: Belgium 9.0 → 3.2 m, China 18.4 → 9.7 m, Japan 15.2 → 7.4 m.
@@ -58,6 +65,12 @@ Adding the rotation term made it worse (10.56 m), so the winner ignores
 rotation and trains only where the camera is and what lens it has. That is
 also the quantity being scored: with a similarity fit, a global rotation is
 free; only the shape of the path matters.
+
+**The depth 4th channel did not pay off** (9.51 m vs 7.85 m for RGB-only).
+It beats pretrained, and it is the best result on the US GP (1.65 m vs
+5.68 m), but it loses overall. Feeding a new input channel means the patch
+embed has to relearn, and 300 steps on 288 clips is not enough to pay that
+back — or the cue is simply redundant, since VGGT already predicts geometry.
 
 ## What we found
 
@@ -94,6 +107,13 @@ free; only the shape of the path matters.
 - 22:50 retrain done (300 steps). Eval: pretrained 10.77, t+f 7.85, full
   10.56. The rotation term hurts. Winner: translation + focal.
 - 23:05 validation run restarted; public log mirror published.
+- 23:30 battery fell 80 -> 32 during the first validation run: `caffeinate
+  -d` kept the display awake. Switched to `-i` and put every run under
+  `battery_watch.py --floor 20`.
+- 23:35 Depth Anything on a frame: car is nearest, inverts to a dark car.
+- 23:40 depth cached for 320 clips (~5 min), 4-channel patch embed built.
+- 00:05 4-channel tune done: 9.51 m. RGB-only 7.85 m stays the best.
+- 00:10 battery at 21%, long runs held.
 
 ## Gotchas
 
@@ -119,11 +139,36 @@ free; only the shape of the path matters.
 - `plots/vggt_probe_compare.png` — the three framings.
 - `HANDOFF.md` §9 — the short version for the next agent.
 
+## 4th channel: inverted depth (2026-11-26 23:55)
+
+Depth Anything V2 Small on a frame: the car (halo, nose, helmet) is the
+nearest thing, so it is the brightest region; the road is mid-grey. Inverted,
+the car goes dark and the road/walls stay light — a "not the car" cue.
+Figure: `plots/depth_anything_inverse.png`, script `scripts/depth_probe.py`.
+
+How it is fed in:
+
+- `scripts/depth_cache.py` runs Depth Anything on all 320 cached clips and
+  stores inverted depth as uint8 (10, 480, 1040), normalised per clip so the
+  10 frames share a scale. ~0.9 s/clip.
+- `scripts/vggt_head_finetune.py --depth` prepends it as a 4th channel after
+  resizing to 518x238, and replaces the patch-embed conv 3->1024 with
+  4->1024: the pretrained RGB kernels are copied and the 4th is their mean.
+- The aggregator's normalisation buffers are extended to 4 channels (0/1),
+  and its `C_in != 3` guard was relaxed to `not in (3, 4)` in the local
+  editable install (`~/src/vggt/vggt/models/aggregator.py`, one line).
+- Trainable: patch embed + camera head. Same 300 steps, same loss (t + f;
+  rotation is dropped — it hurt).
+
+The 320 clips' depth cache is 1.6 GB in `out/vggt_ft/depth/`.
+
 ## Open decisions
 
 - Run the tuned head over all 10,440 validation clips too? That is another
   ~12 h run. It wins 27% on the 32 held-out clips, so probably yes, after the
   zero-shot run finishes.
+- The depth channel needs more training than 300 steps to be judged fairly;
+  keep it as a possible follow-up, not a result.
 - Try a longer t+f tune (600–900 steps) or more clips? Cheap enough to test
   once the zero-shot run is done.
 - Longer tune, or LoRA on the aggregator? The aggregator is the part that

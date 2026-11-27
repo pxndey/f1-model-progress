@@ -68,14 +68,43 @@ def read_frames(path: Path) -> np.ndarray | None:
     return np.stack([frames[k] for k in want])
 
 
-def prep(frames: np.ndarray) -> torch.Tensor:
+def prep(frames: np.ndarray, depth=None) -> torch.Tensor:
     out = []
-    for f in frames:
+    for i, f in enumerate(frames):
         img = Image.fromarray(cv2.cvtColor(f, cv2.COLOR_BGR2RGB))
         img = img.resize((IN_W, IN_H), Image.Resampling.BICUBIC)
-        out.append(torch.from_numpy(np.asarray(img)).permute(2, 0, 1).float()
-                   / 255.0)
+        t = torch.from_numpy(np.asarray(img)).permute(2, 0, 1).float() / 255.0
+        if depth is not None:
+            d = Image.fromarray(depth[i]).resize(
+                (IN_W, IN_H), Image.Resampling.BICUBIC)
+            t = torch.cat([t, torch.from_numpy(np.asarray(d))[None]
+                           .float() / 255.0])
+        out.append(t)
     return torch.stack(out)
+
+
+def add_depth_channel(model):
+    """4th input channel: copy the RGB kernels, average them for the new one."""
+    import torch.nn as nn
+    conv = model.aggregator.patch_embed.patch_embed.proj
+    new = nn.Conv2d(4, conv.out_channels, conv.kernel_size, conv.stride,
+                    conv.padding, bias=conv.bias is not None)
+    with torch.no_grad():
+        new.weight[:, :3] = conv.weight
+        new.weight[:, 3] = conv.weight.mean(dim=1)
+        if conv.bias is not None:
+            new.bias.copy_(conv.bias)
+    model.aggregator.patch_embed.patch_embed.proj = new
+    # the aggregator normalises with 3-channel ImageNet stats; give the 4th
+    # channel mean 0 / std 1
+    agg = model.aggregator
+    mean, std = agg._resnet_mean, agg._resnet_std
+    if mean.shape[2] == 3:
+        agg._resnet_mean = torch.cat(
+            [mean, torch.zeros_like(mean[:, :, :1])], 2)
+        agg._resnet_std = torch.cat(
+            [std, torch.ones_like(std[:, :, :1])], 2)
+    return new
 
 
 def prepare(clips: int, seed: int = 0):
@@ -185,7 +214,7 @@ def load_model():
     return m
 
 
-def train(steps: int, lr: float, out: Path):
+def train(steps: int, lr: float, out: Path, depth: bool = False):
     from vggt.utils.pose_enc import pose_encoding_to_extri_intri
     data = json.load(open(CACHE / "index.json"))
     items = {i["clip_id"]: i for i in data["index"]}
@@ -193,21 +222,30 @@ def train(steps: int, lr: float, out: Path):
                  if data["split"][i["clip_id"]] == "train"]
     print(f"{len(train_ids)} train clips, {steps} steps")
 
-    model = load_model().to("mps")
+    model = load_model()
     for p in model.parameters():
         p.requires_grad_(False)
     for p in model.camera_head.parameters():
         p.requires_grad_(True)
+    proj = add_depth_channel(model) if depth else None
+    if proj is not None:
+        for p in proj.parameters():
+            p.requires_grad_(True)
+    model = model.to("mps")
     n_par = sum(p.numel() for p in model.camera_head.parameters())
     print(f"camera head: {n_par/1e6:.1f}M params")
-    opt = torch.optim.AdamW(model.camera_head.parameters(), lr=lr)
+    params = list(model.camera_head.parameters())
+    if proj is not None:
+        params += list(proj.parameters())
+    opt = torch.optim.AdamW(params, lr=lr)
 
     rng = np.random.default_rng(0)
     t0 = time.time()
     for step in range(1, steps + 1):
         cid = train_ids[rng.integers(len(train_ids))]
         item = items[cid]
-        x = prep(np.load(CACHE / "frames" / f"{cid}.npy")).to("mps")[None]
+        d = np.load(CACHE / "depth" / f"{cid}.npy") if depth else None
+        x = prep(np.load(CACHE / "frames" / f"{cid}.npy"), d).to("mps")[None]
         gt = gt_pose_enc(item).to("mps")[None]
         gt_e = torch.tensor(gt_extrinsics(item), dtype=torch.float32,
                             device="mps")[None]
@@ -229,11 +267,12 @@ def train(steps: int, lr: float, out: Path):
                   f"(t {l_t.item():.3f}, r {l_r.item():.3f}, "
                   f"f {l_f.item():.3f})  {el/step:.1f}s/step", flush=True)
     out.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(model.camera_head.state_dict(), out)
+    torch.save({"head": model.camera_head.state_dict(),
+                "proj": proj.state_dict() if proj is not None else None}, out)
     print(f"wrote {out}")
 
 
-def evaluate(checkpoint: Path | None, limit: int = 0):
+def evaluate(checkpoint: Path | None, limit: int = 0, depth: bool = False):
     from vggt.utils.pose_enc import pose_encoding_to_extri_intri
     data = json.load(open(CACHE / "index.json"))
     items = {i["clip_id"]: i for i in data["index"]}
@@ -242,15 +281,22 @@ def evaluate(checkpoint: Path | None, limit: int = 0):
     if limit:
         ids = ids[:limit]
     model = load_model()
+    proj = add_depth_channel(model) if depth else None
     if checkpoint:
-        model.camera_head.load_state_dict(torch.load(checkpoint,
-                                                    map_location="cpu"))
+        ck = torch.load(checkpoint, map_location="cpu")
+        if isinstance(ck, dict) and "head" in ck:
+            model.camera_head.load_state_dict(ck["head"])
+            if depth and ck.get("proj") is not None:
+                proj.load_state_dict(ck["proj"])
+        else:
+            model.camera_head.load_state_dict(ck)
     model.eval().to("mps")
 
     errs = []
     for cid in ids:
         item = items[cid]
-        x = prep(np.load(CACHE / "frames" / f"{cid}.npy")).to("mps")[None]
+        d = np.load(CACHE / "depth" / f"{cid}.npy") if depth else None
+        x = prep(np.load(CACHE / "frames" / f"{cid}.npy"), d).to("mps")[None]
         with torch.no_grad():
             out = model(x)
         ext, _ = pose_encoding_to_extri_intri(out["pose_enc"], x.shape[-2:])
@@ -292,15 +338,17 @@ def main():
     ap.add_argument("--checkpoint", type=Path,
                     default=CACHE / "head.pt")
     ap.add_argument("--out", type=Path, default=CACHE / "head.pt")
+    ap.add_argument("--depth", action="store_true",
+                    help="feed inverted Depth Anything as a 4th channel")
     args = ap.parse_args()
     if args.mode == "prepare":
         prepare(args.clips)
     elif args.mode == "train":
-        train(args.steps, args.lr, args.out)
+        train(args.steps, args.lr, args.out, args.depth)
     else:
         ck = args.checkpoint if args.checkpoint.exists() else None
         print("checkpoint:", ck)
-        evaluate(ck)
+        evaluate(ck, depth=args.depth)
 
 
 if __name__ == "__main__":
