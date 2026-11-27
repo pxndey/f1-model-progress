@@ -1,18 +1,17 @@
 # MODEL-LOG — pretrained 3D models on the F1 clips
 
 Running log for the model work. This file is the state.
-Last updated 2026-11-26 22:40 EST.
+Last updated 2026-11-26 23:05 EST.
 
 ## Right now
 
 | job | state | where |
 |---|---|---|
-| Camera-head fine-tune (retrain, fixed rotation loss) | **running**, 40/300 steps, ~15 min left | `out/vggt_ft_train2.log` |
-| VGGT zero-shot on the validation set | **paused** at 44 of 10,420 clips, resumes after the fine-tune | `out/vggt_val.csv` |
-| Eval pretrained vs translation-only vs full head | queued, 32 held-out clips | `out/vggt_ft/eval_*.csv` |
+| VGGT zero-shot on the validation set | **running**, 44 of 10,420 clips, ETA ~12.5 h | `out/vggt_val.csv` |
+| Camera-head fine-tune | **done**, three checkpoints evaluated on 32 held-out clips | `out/vggt_ft/` |
 
-When the fine-tune finishes: eval the three checkpoints, then restart
-`scripts/vggt_batch.py` (it skips clips already in `out/vggt_val.csv`).
+Next when the validation run lands: per-track summary and a figure. The
+tuned head is not being used for that run — it is the zero-shot benchmark.
 
 ## The question
 
@@ -43,13 +42,22 @@ fine-tune beat zero-shot?
 **Validation, zero-shot (first 44 clips, Abu Dhabi only):**
 mean 14.7 m, median 12.3 m, 90th pct 27.1 m, on paths of ~114 m.
 
-**Held-out 32 train clips (all tracks), mean / median error:**
+**Held-out 32 train clips (2 per track), mean / median error:**
 
 | head | mean | median | 90th pct |
 |---|---:|---:|---:|
 | pretrained | 10.77 m | 8.86 m | 18.00 m |
-| fine-tuned, translation+focal only (bug) | 7.85 m | 6.59 m | 11.03 m |
-| fine-tuned, full loss | *pending* | | |
+| fine-tuned, translation + focal | **7.85 m** | **6.59 m** | **11.03 m** |
+| fine-tuned, translation + focal + rotation | 10.56 m | 8.71 m | 18.43 m |
+
+Translation + focal helps on **29 of 32 clips**, median improvement 25%.
+Biggest wins: Belgium 9.0 → 3.2 m, China 18.4 → 9.7 m, Japan 15.2 → 7.4 m.
+It loses slightly on Austria (5.7 → 6.8) and Azerbaijan (8.4 → 9.1).
+
+Adding the rotation term made it worse (10.56 m), so the winner ignores
+rotation and trains only where the camera is and what lens it has. That is
+also the quantity being scored: with a similarity fit, a global rotation is
+free; only the shape of the path matters.
 
 ## What we found
 
@@ -63,10 +71,12 @@ mean 14.7 m, median 12.3 m, 90th pct 27.1 m, on paths of ~114 m.
 3. **The lens prior is wrong.** VGGT predicts 486 px at 518 width where the
    true focal is 264 px — it assumes ≈56° and the onboard camera is ≈89°.
 4. **0.6 s between frames (26 m) is too far.** 0.2 s works, 0.6 s does not.
-5. **Head-only fine-tuning helps a little.** Freezing the aggregator and
-   training `camera_head` (216M params) on 288 clips cut mean error from
-   10.77 to 7.85 m on 32 held-out clips — with the rotation term broken.
-   Retraining with rotation working now.
+5. **Head-only fine-tuning helps, but only the translation + focal part.**
+   Freezing the aggregator and training `camera_head` (216M params) on 288
+   clips cut mean error from 10.77 to 7.85 m. Adding a rotation loss made it
+   worse (10.56 m): it trades away the thing being scored. The first run
+   accidentally had a dead rotation term (trace-clamp bug), and that
+   accident turned out to be the better objective.
 
 ## Timeline
 
@@ -81,6 +91,9 @@ mean 14.7 m, median 12.3 m, 90th pct 27.1 m, on paths of ~114 m.
 - 22:17 first tune (300 steps) → 7.85 m. Rotation loss stuck at π/2.
 - 22:35 found the bug: trace clamped to [-1,1] before `(tr-1)/2`, so every
   angle under 90° was thrown away. Fixed, retraining.
+- 22:50 retrain done (300 steps). Eval: pretrained 10.77, t+f 7.85, full
+  10.56. The rotation term hurts. Winner: translation + focal.
+- 23:05 validation run restarted; public log mirror published.
 
 ## Gotchas
 
@@ -109,7 +122,10 @@ mean 14.7 m, median 12.3 m, 90th pct 27.1 m, on paths of ~114 m.
 ## Open decisions
 
 - Run the tuned head over all 10,440 validation clips too? That is another
-  ~12 h run; only worth it if the tuned head wins clearly on the 32.
+  ~12 h run. It wins 27% on the 32 held-out clips, so probably yes, after the
+  zero-shot run finishes.
+- Try a longer t+f tune (600–900 steps) or more clips? Cheap enough to test
+  once the zero-shot run is done.
 - Longer tune, or LoRA on the aggregator? The aggregator is the part that
   sees the car and the wide lens; the head can only partly compensate.
 - Scoring for the release is still undecided (separate from this work).
