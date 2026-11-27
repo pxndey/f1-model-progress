@@ -7,16 +7,30 @@ Last updated 2026-11-27 00:10 EST.
 
 | job | state | where |
 |---|---|---|
-| VGGT zero-shot on the validation set | **supervised**, 1,294 of 10,440 done; waiting for 50% battery | `out/vggt_val.csv` |
+| VGGT zero-shot on the validation set | **stopped for shutdown**, 5,983 of 10,440 done (57%), all ok | `out/vggt_val.csv` |
 | 4-channel (inverted depth) fine-tune | done: 9.51 m, worse than RGB-only 7.85 m | `out/vggt_ft/head_depth.pt` |
 | Camera-head fine-tune (RGB) | done; 7.85 m vs 10.77 m pretrained — current best | `out/vggt_ft/` |
 
 The charger cannot keep up with the GPU: the battery drains ~1%/min while
-macOS says "charging" (51% → 49% in three minutes at −15 to −31 W). So the
-run is now under `scripts/charge_supervisor.sh`: wait for 50%, run under the
-20% kill guard, and when it is cut, wait for 50% again. It resumes from the
-CSV each time, so a cut costs at most one clip. Log:
-`out/vggt_supervisor.log`; kill it with `pkill -f charge_supervisor`.
+macOS says "charging" (51% → 49% in three minutes at −15 to −31 W). The run
+was therefore under `scripts/charge_supervisor.sh`: wait for 50%, run under
+the 20% kill guard, and when it is cut, wait for 50% again. It resumes from
+the CSV each time, so a cut costs at most one clip.
+
+**It worked overnight: 7 cycles between 01:27 and 09:01, 1,294 → 5,983
+clips (~670 per 48-minute run, ~40 minutes to recharge).** Then the laptop
+was shut down. 4,457 clips remain, about 7 cycles / 11 h.
+
+To resume (does everything above on its own):
+
+```sh
+bash scripts/charge_supervisor.sh          # waits for 50%, cycles, guarded
+# or, on a real charger, just:
+caffeinate -i ~/venvs/vggt/bin/python scripts/vggt_batch.py
+```
+
+Logs: `out/vggt_supervisor.log` (waits/starts/stops), `out/vggt_watch.log`
+(battery every minute), `out/vggt_val.log` (clips/s).
 
 Every long job now runs under `scripts/battery_watch.py --floor 20
 --strikes 1 --interval 60`, which kills it at 20% battery, and under
@@ -49,8 +63,11 @@ fine-tune beat zero-shot?
 | car cropped (top 1040×480) | **3.6 m** | 8.6 m |
 | car cropped, 0.6 s spacing (233 m) | 54.5 m | 122.0 m |
 
-**Validation, zero-shot (first 44 clips, Abu Dhabi only):**
-mean 14.7 m, median 12.3 m, 90th pct 27.1 m, on paths of ~114 m.
+**Validation, zero-shot (5,983 of 10,440 clips, every track up to Miami):**
+mean 9.94 m, median 8.64 m, 90th pct 18.97 m. Best tracks: Italy 5.3 m,
+Azerbaijan 5.9 m, Las Vegas 5.9 m, Canada 6.1 m. Worst: Bahrain 15.6 m,
+Netherlands 13.8 m, Austria 13.1 m. The first 44 clips (Abu Dhabi) read
+14.7 m median 12.3 m, which was the worst stretch.
 
 **Held-out 32 train clips (2 per track), mean / median error:**
 
@@ -122,6 +139,7 @@ back — or the cue is simply redundant, since VGGT already predicts geometry.
   34% again; the charger is smaller than the load.
 - 01:09 replaced it with `scripts/charge_supervisor.sh`, which cycles
   50% → run → 20% cut → 50% again, until all clips are done.
+- 01:27–09:01 seven cycles, 5,983 clips, all ok. Laptop shut down at 09:05.
 
 ## Gotchas
 
