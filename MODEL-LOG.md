@@ -7,12 +7,16 @@ Last updated 2026-11-27 00:10 EST.
 
 | job | state | where |
 |---|---|---|
-| VGGT zero-shot on the validation set | **paused** at 652 of 10,440 clips, held until the battery is back up | `out/vggt_val.csv` |
+| VGGT zero-shot on the validation set | **supervised**, 1,294 of 10,440 done; waiting for 50% battery | `out/vggt_val.csv` |
 | 4-channel (inverted depth) fine-tune | done: 9.51 m, worse than RGB-only 7.85 m | `out/vggt_ft/head_depth.pt` |
 | Camera-head fine-tune (RGB) | done; 7.85 m vs 10.77 m pretrained — current best | `out/vggt_ft/` |
 
-Battery was at 21% at 00:10, so nothing long starts until it is back above
-~50%. The 12 h validation run would be killed by the guard at 20% anyway.
+The charger cannot keep up with the GPU: the battery drains ~1%/min while
+macOS says "charging" (51% → 49% in three minutes at −15 to −31 W). So the
+run is now under `scripts/charge_supervisor.sh`: wait for 50%, run under the
+20% kill guard, and when it is cut, wait for 50% again. It resumes from the
+CSV each time, so a cut costs at most one clip. Log:
+`out/vggt_supervisor.log`; kill it with `pkill -f charge_supervisor`.
 
 Every long job now runs under `scripts/battery_watch.py --floor 20
 --strikes 1 --interval 60`, which kills it at 20% battery, and under
@@ -114,6 +118,10 @@ back — or the cue is simply redundant, since VGGT already predicts geometry.
 - 23:40 depth cached for 320 clips (~5 min), 4-channel patch embed built.
 - 00:05 4-channel tune done: 9.51 m. RGB-only 7.85 m stays the best.
 - 00:10 battery at 21%, long runs held.
+- 00:25 a one-shot waiter started the run at 51%, but the battery fell to
+  34% again; the charger is smaller than the load.
+- 01:09 replaced it with `scripts/charge_supervisor.sh`, which cycles
+  50% → run → 20% cut → 50% again, until all clips are done.
 
 ## Gotchas
 
