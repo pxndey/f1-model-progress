@@ -77,8 +77,8 @@ Monaco 6.2, US 6.7. Worst: Bahrain 15.6, Netherlands 13.8, Austria 13.1,
 Spain 12.6, Japan 11.7, Hungary 11.6. The first 44 clips (Abu Dhabi) read
 14.7 m mean, 12.3 m median, the worst stretch.
 
-On the 32 held-out *train* clips the pretrained head scored 10.77 m mean, so
-the validation set is not easier or harder in any surprising way.
+The 32 held-out *train* clips scored 10.77 m mean with the same head, so the
+two sets are comparable, with validation slightly easier (9.80 m).
 
 **Held-out 32 train clips (2 per track), mean / median error:**
 
