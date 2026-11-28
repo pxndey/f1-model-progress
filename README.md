@@ -11,7 +11,8 @@ Last updated 2026-11-27 00:10 EST.
 
 | job | state | where |
 |---|---|---|
-| VGGT zero-shot on the validation set | **stopped for shutdown**, 5,983 of 10,440 done (57%), all ok | `out/vggt_val.csv` |
+| VGGT zero-shot on the validation set | **done**, 10,440 / 10,440, all ok | `out/vggt_val.csv` |
+| Tuned head (7.85 m on 32 held-out) over the same clips | **starting**, waiting for 50% battery | `out/vggt_val_tuned.csv` |
 | 4-channel (inverted depth) fine-tune | done: 9.51 m, worse than RGB-only 7.85 m | `out/vggt_ft/head_depth.pt` |
 | Camera-head fine-tune (RGB) | done; 7.85 m vs 10.77 m pretrained — current best | `out/vggt_ft/` |
 
@@ -67,11 +68,17 @@ fine-tune beat zero-shot?
 | car cropped (top 1040×480) | **3.6 m** | 8.6 m |
 | car cropped, 0.6 s spacing (233 m) | 54.5 m | 122.0 m |
 
-**Validation, zero-shot (5,983 of 10,440 clips, every track up to Miami):**
-mean 9.94 m, median 8.64 m, 90th pct 18.97 m. Best tracks: Italy 5.3 m,
-Azerbaijan 5.9 m, Las Vegas 5.9 m, Canada 6.1 m. Worst: Bahrain 15.6 m,
-Netherlands 13.8 m, Austria 13.1 m. The first 44 clips (Abu Dhabi) read
-14.7 m median 12.3 m, which was the worst stretch.
+**Validation, zero-shot, all 10,440 clips:** mean **9.80 m**, median
+**8.58 m**, 90th pct 18.74 m, 99th pct 29.77 m; median clip path 89 m.
+Figure: `plots/vggt_val_tracks.png`.
+
+Best tracks (median): Italy 5.3, Azerbaijan 5.9, Las Vegas 5.9, Canada 6.1,
+Monaco 6.2, US 6.7. Worst: Bahrain 15.6, Netherlands 13.8, Austria 13.1,
+Spain 12.6, Japan 11.7, Hungary 11.6. The first 44 clips (Abu Dhabi) read
+14.7 m mean, 12.3 m median, the worst stretch.
+
+On the 32 held-out *train* clips the pretrained head scored 10.77 m mean, so
+the validation set is not easier or harder in any surprising way.
 
 **Held-out 32 train clips (2 per track), mean / median error:**
 
@@ -144,6 +151,9 @@ back — or the cue is simply redundant, since VGGT already predicts geometry.
 - 01:09 replaced it with `scripts/charge_supervisor.sh`, which cycles
   50% → run → 20% cut → 50% again, until all clips are done.
 - 01:27–09:01 seven cycles, 5,983 clips, all ok. Laptop shut down at 09:05.
+- 2026-11-28 03:28 resumed at 63%; ran 5 h straight with no battery cut and
+  finished all 10,440 at 08:32 (rc=0). Charger kept up this time.
+- 08:40 started the tuned head over the same clips (separate CSV).
 
 ## Gotchas
 

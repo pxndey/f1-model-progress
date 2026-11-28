@@ -124,6 +124,8 @@ def main():
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--offset", type=int, default=0)
     ap.add_argument("--out", type=Path, default=PROJECT / "out" / "vggt_val.csv")
+    ap.add_argument("--checkpoint", type=Path, default=None,
+                    help="camera-head weights to load instead of the pretrained")
     args = ap.parse_args()
 
     labels = pd.read_csv(LABELS)
@@ -150,6 +152,12 @@ def main():
     if isinstance(state, dict) and "model" in state:
         state = state["model"]
     model.load_state_dict(state)
+    if args.checkpoint:
+        ck = torch.load(args.checkpoint, map_location="cpu")
+        if isinstance(ck, dict) and "head" in ck:
+            ck = ck["head"]
+        model.camera_head.load_state_dict(ck)
+        print(f"head: {args.checkpoint}", flush=True)
     model.eval().to("mps")
 
     new = not args.out.exists()
