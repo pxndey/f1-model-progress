@@ -12,35 +12,26 @@ Last updated 2026-11-27 00:10 EST.
 | job | state | where |
 |---|---|---|
 | VGGT zero-shot on the validation set | **done**, 10,440 / 10,440, all ok | `out/vggt_val.csv` |
-| Tuned head (7.85 m on 32 held-out) over the same clips | **starting**, waiting for 50% battery | `out/vggt_val_tuned.csv` |
+| Tuned head over the same clips | **running**, 4,510 of 10,440, ETA ~7 h | `out/vggt_val_tuned.csv` |
 | 4-channel (inverted depth) fine-tune | done: 9.51 m, worse than RGB-only 7.85 m | `out/vggt_ft/head_depth.pt` |
 | Camera-head fine-tune (RGB) | done; 7.85 m vs 10.77 m pretrained — current best | `out/vggt_ft/` |
 
-The charger cannot keep up with the GPU: the battery drains ~1%/min while
-macOS says "charging" (51% → 49% in three minutes at −15 to −31 W). The run
-was therefore under `scripts/charge_supervisor.sh`: wait for 50%, run under
-the 20% kill guard, and when it is cut, wait for 50% again. It resumes from
-the CSV each time, so a cut costs at most one clip.
+The tuned run started at 08:39 on 28 Nov and has not been cut once — the
+battery went 50% → 66% while it ran, so the charger is keeping up today.
+When a run does get cut, it stops at 20% and the supervisor waits for 50%
+again; the CSV resumes where it left off, so a cut costs at most one clip.
 
-**It worked overnight: 7 cycles between 01:27 and 09:01, 1,294 → 5,983
-clips (~670 per 48-minute run, ~40 minutes to recharge).** Then the laptop
-was shut down. 4,457 clips remain, about 7 cycles / 11 h.
-
-To resume (does everything above on its own):
+Runs are wrapped in
 
 ```sh
-bash scripts/charge_supervisor.sh          # waits for 50%, cycles, guarded
-# or, on a real charger, just:
-caffeinate -i ~/venvs/vggt/bin/python scripts/vggt_batch.py
+scripts/charge_supervisor.sh   # wait 50% -> run -> cut at 20% -> wait
+scripts/battery_watch.py --floor 20 --strikes 1 --interval 60
+caffeinate -i                  # NOT -d: keeping the display awake drained 80% -> 32%
 ```
 
 Logs: `out/vggt_supervisor.log` (waits/starts/stops), `out/vggt_watch.log`
-(battery every minute), `out/vggt_val.log` (clips/s).
-
-Every long job now runs under `scripts/battery_watch.py --floor 20
---strikes 1 --interval 60`, which kills it at 20% battery, and under
-`caffeinate -i` (not `-d` — keeping the display awake is what drained 80%
-to 32% during the first validation run).
+(battery every minute), `out/vggt_val.log` and `out/vggt_val_tuned.log`
+(clips/s).
 
 ## The question
 
@@ -153,7 +144,10 @@ back — or the cue is simply redundant, since VGGT already predicts geometry.
 - 01:27–09:01 seven cycles, 5,983 clips, all ok. Laptop shut down at 09:05.
 - 2026-11-28 03:28 resumed at 63%; ran 5 h straight with no battery cut and
   finished all 10,440 at 08:32 (rc=0). Charger kept up this time.
-- 08:40 started the tuned head over the same clips (separate CSV).
+- 08:39 started the tuned head over the same clips (separate CSV); no
+  battery cuts through the morning, 4,510 done by 14:00.
+- 10:15 the release tarballs finished uploading to the Torch DTN and were
+  verified there by member count (15,241 / 10,441 / 28).
 
 ## Gotchas
 
