@@ -5,7 +5,7 @@
 # MODEL-LOG — pretrained 3D models on the F1 clips
 
 Running log for the model work. This file is the state.
-Last updated 2026-11-27 00:10 EST.
+Last updated 2026-11-28 14:00 EST.
 
 ## Right now
 
