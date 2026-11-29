@@ -5,21 +5,19 @@
 # MODEL-LOG — pretrained 3D models on the F1 clips
 
 Running log for the model work. This file is the state.
-Last updated 2026-11-28 14:00 EST.
+Last updated 2026-11-28 20:45 EST.
 
 ## Right now
 
 | job | state | where |
 |---|---|---|
-| VGGT zero-shot on the validation set | **done**, 10,440 / 10,440, all ok | `out/vggt_val.csv` |
-| Tuned head over the same clips | **running**, 4,510 of 10,440, ETA ~7 h | `out/vggt_val_tuned.csv` |
+| VGGT zero-shot on the validation set | **done**, 10,440 / 10,440, median 8.58 m | `out/vggt_val.csv` |
+| Tuned head over the same clips | **done**, median 6.39 m, every track better | `out/vggt_val_tuned.csv` |
 | 4-channel (inverted depth) fine-tune | done: 9.51 m, worse than RGB-only 7.85 m | `out/vggt_ft/head_depth.pt` |
 | Camera-head fine-tune (RGB) | done; 7.85 m vs 10.77 m pretrained — current best | `out/vggt_ft/` |
 
-The tuned run started at 08:39 on 28 Nov and has not been cut once — the
-battery went 50% → 66% while it ran, so the charger is keeping up today.
-When a run does get cut, it stops at 20% and the supervisor waits for 50%
-again; the CSV resumes where it left off, so a cut costs at most one clip.
+The tuned run started at 08:39 and finished at 20:35 with no battery cuts.
+Nothing is running now.
 
 Runs are wrapped in
 
@@ -70,6 +68,22 @@ Spain 12.6, Japan 11.7, Hungary 11.6. The first 44 clips (Abu Dhabi) read
 
 The 32 held-out *train* clips scored 10.77 m mean with the same head, so the
 two sets are comparable, with validation slightly easier (9.80 m).
+
+**Full validation, all 10,440 clips, pretrained vs tuned head:**
+
+| | mean | median | worst-frame mean |
+|---|---:|---:|---:|
+| pretrained | 9.80 m | 8.58 m | 19.93 m |
+| **tuned (translation + focal)** | **7.48 m** | **6.39 m** | **15.30 m** |
+
+**8,016 of 10,440 clips improved (77%)**, median clip improvement 20%, and
+**every one of the 24 tracks improved**. Biggest gains: Bahrain 15.6 → 9.9,
+Netherlands 13.8 → 9.0, Austria 13.1 → 7.7, Spain 12.6 → 8.8, Japan
+11.7 → 7.9, Hungary 11.6 → 7.5. The weakest track is now Bahrain at 9.9 m.
+Figure: `plots/vggt_val_ab.png`.
+
+This is the number that matters: the head was trained on 288 *train* clips
+and never saw these, so the gain is real, not memorisation.
 
 **Held-out 32 train clips (2 per track), mean / median error:**
 
@@ -144,8 +158,8 @@ back — or the cue is simply redundant, since VGGT already predicts geometry.
 - 01:27–09:01 seven cycles, 5,983 clips, all ok. Laptop shut down at 09:05.
 - 2026-11-28 03:28 resumed at 63%; ran 5 h straight with no battery cut and
   finished all 10,440 at 08:32 (rc=0). Charger kept up this time.
-- 08:39 started the tuned head over the same clips (separate CSV); no
-  battery cuts through the morning, 4,510 done by 14:00.
+- 08:39 started the tuned head over the same clips; no battery cuts, done
+  at 20:35 (rc=0). 7.48 m mean / 6.39 m median against 9.80 / 8.58.
 - 10:15 the release tarballs finished uploading to the Torch DTN and were
   verified there by member count (15,241 / 10,441 / 28).
 
@@ -198,9 +212,9 @@ The 320 clips' depth cache is 1.6 GB in `out/vggt_ft/depth/`.
 
 ## Open decisions
 
-- Run the tuned head over all 10,440 validation clips too? That is another
-  ~12 h run. It wins 27% on the 32 held-out clips, so probably yes, after the
-  zero-shot run finishes.
+- The tuned head is now the default: it wins on 77% of validation clips and
+  every track. The next gain would have to come from the aggregator (LoRA or
+  a real fine-tune on the HPC), not the head.
 - The depth channel needs more training than 300 steps to be judged fairly;
   keep it as a possible follow-up, not a result.
 - Try a longer t+f tune (600–900 steps) or more clips? Cheap enough to test
